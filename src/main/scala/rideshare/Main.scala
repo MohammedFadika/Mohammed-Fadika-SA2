@@ -1,38 +1,46 @@
-package rideshare.domain
+package rideshare
+import rideshare.actors.*
+import rideshare.domain.*
 
 import akka.actor.typed.{ActorRef, ActorSystem, Behavior}
 import akka.actor.typed.scaladsl.Behaviors
 import scala.concurrent.Await
 import scala.concurrent.duration.* 
 
-
-// 1.the request-response protocol
-
-object Protocol:
-    case class Pong(reply: String)
-    case class Ping(message: String, replyTo: ActorRef[Pong]) // the request 
-
-// 2. Responder Actor
-
-object Responder:
-    def apply(): Behavior[Protocol.Ping] =
-        Behaviors.receive { (context, msg) =>
-            context.log.info("the received message: {}", msg.message)
-            msg.replyTo ! Protocol.Pong(s"the reply : ${msg.message}")
-            Behaviors.same 
-        }
+type SimReply =
+  PricingProtocol.FarePrice |
+  BlacklistProtocol.EligibleResp |
+  RideMonitorProtocol.RideStats
 
 object Bootstrap:
-    def apply(): Behavior[Protocol.Pong] = 
+    def apply(): Behavior[SimReply] = 
         Behaviors.setup { context =>
-        val responder = context.spawn(Responder(), "responder")
-        responder ! Protocol.Ping("Hello Akka Typed!", context.self)
+        val ps = context.spawn(
+            PricingService(FareCalculator(BigDecimal(3.0), BigDecimal(2.0))), "Pricing-Service"
+            )  
+        val blacklist = context.spawn(
+        PassengerBlacklist(Set(PassengerID("p-banned"))),
+        "passenger-blacklist"
+      )
+        val monitor = context.spawn(RideMonitor(), "Monitor")
+    
+        ps ! PricingProtocol.CalcFare(Location(0, 0), Location(3, 4), context.self)
+        blacklist ! BlacklistProtocol.EligibleCheck(PassengerID("p-banned"), context.self)
+        monitor ! RideMonitorProtocol.RecordRide(RideID("R-1"), BigDecimal(25), true)
+        monitor ! RideMonitorProtocol.RecordRide(RideID("R-2"), BigDecimal(35), false)
+        monitor ! RideMonitorProtocol.GetStats(context.self)
+        
+        waiting(remaining = 3) //cmd with replyTo
 
-        Behaviors.receiveMessage { pong =>
-            context.log.info("Bootstrap received reply: {}", pong.reply)
-            Behaviors.stopped 
         }
-        }
+
+    private def waiting(remaining: Int): Behavior[SimReply] =
+    Behaviors.receive { (context, msg) =>
+      context.log.info("Received reply: {}", msg)
+      if remaining - 1 <= 0 then Behaviors.stopped
+      else waiting(remaining - 1)
+    }
+       
 
 @main def runSimulation(): Unit =
   val system = ActorSystem(Bootstrap(), "RideShareSystem")

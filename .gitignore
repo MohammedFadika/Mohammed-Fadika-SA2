@@ -1,0 +1,16 @@
+# sbt build outputs
+target/
+project/target/
+project/project/
+*.class
+*.log
+
+# Scala Metals & BSP (VS Code)
+.bloop/
+.metals/
+.bsp/
+metals.sbt
+
+# VS Code & macOS
+.vscode/
+.DS_Store

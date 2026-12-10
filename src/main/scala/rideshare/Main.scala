@@ -10,7 +10,9 @@ import scala.concurrent.duration.*
 type SimReply =
   PricingProtocol.FarePrice |
   BlacklistProtocol.EligibleResp |
-  RideMonitorProtocol.RideStats
+  RideMonitorProtocol.RideStats |
+  BankProtocol.BalanceReply |
+  PayementResult
 
 object Bootstrap:
     def apply(): Behavior[SimReply] = 
@@ -23,6 +25,11 @@ object Bootstrap:
         "passenger-blacklist"
       )
         val monitor = context.spawn(RideMonitor(), "Monitor")
+
+        val initialLedger = BankLedger(passengers = Map(PassengerID("P-100") -> BigDecimal(100)),
+                                       drivers    = Map(DriverID("D-100") -> BigDecimal(0))
+                                       )
+        val bank = context.spawn(Bank(initialLedger), "Bank") 
     
         ps ! PricingProtocol.CalcFare(Location(0, 0), Location(3, 4), context.self)
         blacklist ! BlacklistProtocol.EligibleCheck(PassengerID("p-banned"), context.self)
@@ -30,7 +37,11 @@ object Bootstrap:
         monitor ! RideMonitorProtocol.RecordRide(RideID("R-2"), BigDecimal(35), false)
         monitor ! RideMonitorProtocol.GetStats(context.self)
         
-        waiting(remaining = 3) //cmd with replyTo
+        bank ! BankProtocol.ProcessPayment(RideID("R-100"), PassengerID("P-100"), DriverID("D-100"), BigDecimal(30), context.self) 
+        bank ! BankProtocol.ProcessPayment(RideID("R-100"), PassengerID("P-100"), DriverID("D-100"), BigDecimal(30), context.self)
+        bank ! BankProtocol.GetPassengerBalance(PassengerID("P-100"), context.self)
+        
+        waiting(remaining = 6) //cmd with replyTo
 
         }
 
